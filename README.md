@@ -32,6 +32,9 @@ Or install globally with `-g`. Learn more at [vercel-labs/skills](https://github
 | [fix-root](skills/fix-root) | Root-cause-first bug fix — ≥3 hypotheses before picking one, evidence and impact map via the codebase graph, failing test first, minimal fix, then re-verifies impact/consequences with the same graph before the full suite | fix this bug, corrige ce bug, root cause, RCA, cause profonde, debug this error, resolve this exception |
 | [plan-feat](skills/plan-feat) | Module-level implementation plans for a **new** feature or application — directive markdown plans (Gherkin, glossed math invariants), doc-coherence preflight, progress tracker, critique rounds; never writes code | implementation plan, plan d'implémentation, plan de feature, découpage en modules, planifier une application, /plan-feat |
 | [plan-update](skills/plan-update) | Update plans for an **existing** feature — current-state reconnaissance, impact analysis with ripple set, delta plans, data migration & deprecation, blocking coherence gates; revises plan files in place, never writes code | modifier une feature, faire évoluer, plan de modification, plan d'évolution, update/evolve a feature, /plan-update |
+| [svelte-strict](skills/svelte-strict) | Deterministic Svelte 5 (runes) + SvelteKit + shadcn-svelte workflow — one CLI (`svs`) scopes the task, lints with the project's compiler + eslint-plugin-svelte + 44 tested rules, blocks only NEW findings vs a git baseline, forbids silent suppressions/config loosening, generates the report | svelte, sveltekit, runes, $state, $derived, $effect, load, form actions, shadcn-svelte, migrate Svelte 4 |
+| [pocketbase-go](skills/pocketbase-go) | Deterministic PocketBase-as-a-Go-framework workflow — one CLI (`pbg`): 12 tested PocketBase analyzers + staticcheck + gofmt (new findings only), then an ephemeral PocketBase built from the project: API rules, a blocking access matrix (anon/owner/other + spoofing/ownership probes), migrations reversible against the baseline | pocketbase, OnRecordCreate, OnServe, e.Next, txApp, migrations, API rules, access control |
+| [strict-core](skills/strict-core) | Shared gate machinery of svelte-strict and pocketbase-go (state, git baseline, scope, user-validated waivers, steps, finish, report) — a library, never invoked directly | — |
 | [agents-md-sync](skills/agents-md-sync) | Lifecycle of the project's AGENTS.md/CLAUDE.md hierarchy — scaffold a new subfolder's local rules, sync the root map against real files, audit non-repetition/isolation/additive-contract/map-sync invariants | AGENTS.md, CLAUDE.md, scaffold feature, audit hiérarchie, synchroniser carte, créer un module avec ses conventions |
 
 ### naming-convention
@@ -122,6 +125,24 @@ trackers, coherence, math notation) instead of duplicating them.
   revision, logged in the tracker; `done` only after a final full-set
   gate on fresh evidence.
 
+### svelte-strict
+
+Svelte work where "done" is an exit code, not a claim:
+
+- **One CLI, `svs`** ([SKILL.md](skills/svelte-strict/SKILL.md)): `start --files …` (one call: checks the toolchain, detects the real Svelte/Kit/shadcn versions with no defaults, takes the git baseline, prints only the reference sections the files need; `doctor`/`env`/`route` remain for diagnosis) → `verify` (grouped by rule with its fix, capped at 20 lines then `more: K — … --rule X`; project compiler + ESLint, 3-pass limit) → `step` (records fix-root's `verify-test-first.sh`/`verify-suite.sh`) → `finish` (scope, hash-bound verification, anti-calibration, `svelte-check` vs a baseline worktree, naming-convention, validated waivers) → generated `report.md`.
+- **ESLint is the engine** ([tooling/](skills/svelte-strict/tooling)): eslint-plugin-svelte rules reused first, plus 44 `svelte-strict/*` rules (runes, state, SSR leaks via an import graph, SvelteKit load/forms/hooks/remote functions, shadcn-svelte composition) each with RuleTester good/bad cases. Catalog generated from rule metadata: [rules.md](skills/svelte-strict/references/rules.md).
+- **Legacy projects**: only findings the change adds block; `svs legacy-report` lists the rest as the migration work list. Waivers are proposed by the agent and validated only by the user.
+- Requires the sibling skills `fix-root` and `naming-convention`; tooling installs with `svs doctor --install` (pinned `npm ci`).
+
+### pocketbase-go
+
+PocketBase used as a Go framework, where "done" is an exit code:
+
+- **`pbg`** ([SKILL.md](skills/pocketbase-go/SKILL.md)): `start --files …` reads the real version and module path from `go.mod` (PocketBase moved to `ganigeorgiev.com` in v0.41; GitHub is frozen at v0.40.6), takes the baseline and prints only the needed reference sections → `verify` → `step` → `finish`; `doctor`/`env`/`route` remain for diagnosis.
+- **Code**: 12 `go/analysis` analyzers with analysistest good/bad cases ([catalog](skills/pocketbase-go/references/rules.md)) — `e.Next()`, `txApp`/`e.App`, bound filters, `{param}` routes, closed filesystems, reversible migrations, Automigrate, cron ids, ignored errors, mail sender, settings cache, route auth — plus pinned staticcheck and gofmt, built with the project's Go toolchain.
+- **Runtime**: an ephemeral PocketBase built from the project (never under `/tmp`, so Automigrate stays off) validates every API rule, runs `pb-access.json` — the access specification, blocking: every collection with rules is covered for anon/owner/other plus spoofing and ownership probes — and checks that reverting the task's new migrations gives back exactly the baseline schema. Deny statuses were measured on v0.42.3, not copied from docs.
+- Requires `strict-core`, `fix-root` and `naming-convention` (which now reads `.go` and `.svelte`).
+
 ### agents-md-sync
 
 Enforces the model already in place in this repo: `AGENTS.md` = canonical
@@ -163,13 +184,15 @@ Two layers, both wired for CI:
 
   Fixtures live in `tests/fixtures/` (`violations/` with known counts, `clean/` with zero, `custom-vocab/` proving `vocabulary/custom.md` is honored). Expected counts per check are pinned in `tests/expected.json`.
 
-- **Skill trigger evals** — one prompt set per skill in `evals/*.json` (`naming-convention`, `archi-vide`, `micro-optimiz`), played through `claude -p` in a throwaway workspace (costs API budget; manual workflow `evals.yml`):
+- **Skill trigger evals** — one prompt set per skill in `evals/*.json` (`naming-convention`, `archi-vide`, `micro-optimiz`, `fix-root`, `svelte-strict`, `pocketbase-go`), played through `claude -p` in a throwaway workspace (costs API budget; manual workflow `evals.yml`):
 
   ```bash
   python3 evals/run-evals.py micro-optimiz --dry-run       # list cases, no API calls
   python3 evals/run-evals.py micro-optimiz --trials 3
   python3 evals/run-evals.py micro-optimiz --without-skill # retirement test (baseline)
   ```
+
+  Each run reports tool calls, `total_tokens` (input + cache + output) and cost, and writes the medians to `evals/results/<skill>-<mode>.json`: compare a change against the stored run — tokens may only go down if the score does not.
 
   Each case asserts whether the skill should trigger and which regexes the final answer must (or must not) match. Cases cover nominal moves, guard rails (no big-bang rewrite, `BUGFIX` labeling, no speculative generality), and negative prompts that must NOT trigger. Run `--without-skill` quarterly: if the bare model passes, the skill section is absorbed — slim it down.
 

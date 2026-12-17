@@ -22,7 +22,7 @@ the cases listed under « When to load the vocabulary files » below.
 | **Prefixes (write)** | create, update, delete, add, remove, set, send, upload |
 | **Prefixes (verify)** | is, has, can, validate |
 | **Prefixes (compute/transform)** | calculate, count, format, convert, parse, map, filter, serialize |
-| **Prefixes (orchestrate/init)** | handle, process, execute, sync, init, build, generate, reset |
+| **Prefixes (orchestrate/init)** | handle, process, execute, sync, init, build, generate, reset, new, must |
 | **Prefixes (lifecycle)** | run, start, stop, open, close, load, save, apply, refresh, retry |
 | **Prefixes (events/hooks)** | register, subscribe, unsubscribe, emit, connect, disconnect, toggle, notify, render, use, on |
 | **Entities** | User, Session, Token, Role, Permission, Order, Cart, Item, Product, Payment, Invoice, Subscription, Message, Notification, Document, Report, Team, Project, Task, Event, Config, Log, Job, Request, Response, Error, Cache, Query |
@@ -88,6 +88,10 @@ Same tokens on every surface. Only the casing changes. Do not invent a second na
 - Tokens still come from the vocabulary. `order-service` is valid. `stuff-service` is not.
 - Do not put account names, machine names, secret values, or a private inventory into the name.
 
+A project whose files already follow another casing (Vue composables `useCart.ts` in
+camelCase) declares it in `vocabulary/custom.md` under `## Custom File Casing` — match
+the existing files rather than introducing a second convention.
+
 ---
 
 ## NAME PATTERNS — pick the first that fits
@@ -95,13 +99,13 @@ Same tokens on every surface. Only the casing changes. Do not invent a second na
 | # | Pattern | Example |
 |:--|:--------|:--------|
 | 1 | `[Prefix] + [Entity]` | `fetchUser()`, `deleteOrder()` |
-| 2 | `[Prefix] + [Entity] + [Attribute]` | `getOrderStatus()`, `updateUserEmail()` |
+| 2 | `[Prefix] + [Entity] + [Attribute]` | `getOrderStatus()`, `updateUserName()` |
 | 3 | `[is/has/can/validate] + [Entity] + [Attribute?]` | `isUserActive()`, `hasPermission()` |
 | 4 | `[Prefix] + [Entity] + [Collection]` | `fetchUserList()`, `listOrderPage()` |
-| 5 | `[Prefix] + [EntityA] + To/From + [EntityB]` | `assignUserToOrder()` |
+| 5 | `[Prefix] + [EntityA] + To/From + [EntityB]` | `addItemToCart()` |
 | 6 | `[Entity] + [Infra suffix]` | `UserService`, `OrderRepository` |
 | 7 | `[Entity] + [UI suffix]` | `UserCard`, `PaymentForm` |
-| 8 | `[Action] + [Entity] + DTO` | `CreateOrderDTO`, `UpdateUserEmailDTO` |
+| 8 | `[Action] + [Entity] + DTO` | `CreateOrderDTO`, `UpdateUserNameDTO` |
 
 ---
 
@@ -127,26 +131,28 @@ fetchUserOrderList  →  fetch | User | Order | List
 
 ## MECHANICAL CHECK — run the linter
 
-The protocol above is the judgment half. The deterministic half is scripted — run it
-instead of re-reading your own output:
+The protocol above is the judgment half; the scripted half runs **after** it, not instead
+of it — a clean run does not mean the names are right.
 
 ```bash
-<skill-dir>/linter/lint.sh <file-or-dir> [--json] [--only CHECK]
+<skill-dir>/linter/lint.sh <file-or-dir> [--since HEAD] [--json]
 ```
 
-Run it **after writing or renaming identifiers** (pass the single file, not the repo),
-when the user asks to audit a file/folder/project, and before reporting a rename as done.
-Zero dependency (Perl 5), read-only — it never writes to the project. Exit 1 on error.
-`--json` returns `{"checks":{…},"errors":N,"warnings":M}` — prefer it to keep output short.
+Run it after writing or renaming identifiers (the single file, not the repo), on an audit
+request, and before reporting a rename as done. Exit 0 clean · 1 error · 2 usage.
 
-| Severity | Rules | What to do |
-|:---------|:------|:-----------|
-| **error** | `CASING` `SCREAMING` `PREFIX` `COMPOUND` `VAGUE` `NUMBERED` `SUFFIX` `STANDALONE` | fix before delivering |
-| **warning** | `UNIT` (time unit unstated), `ENTITY?`, component without a UI suffix | judge case by case |
+- **Refactor or audit → no `--since`**: every finding is in scope; rename until clean,
+  updating every call site.
+- **Scoped change in an existing file → `--since HEAD`**: only what this change
+  introduced; pre-existing violations go into the report, not into this diff.
+- `--json` keeps output short. **Errors** (`CASING` `SCREAMING` `PREFIX` `COMPOUND`
+  `VAGUE` `NUMBERED` `SUFFIX` `STANDALONE`) are fixed before delivering; **warnings**
+  (`VOCAB?` `UNIT` `ENTITY?`) get an approved word or a `custom.md` proposal.
 
-The linter checks declared identifiers only. It cannot check directories, URL
-segments, or host labels. You still must judge `get` vs `fetch` vs `find`, contextual
-redundancy (`user.getUserName()`), and whether the chosen entity is the right one.
+It checks declared identifiers only. You still judge `get` vs `fetch` vs `find`,
+contextual redundancy, the right entity, directories, URL segments, host labels, and
+identifiers it does not extract (parameters, locals, object-literal methods). Rules,
+flags and exemptions: `linter/README.md`.
 
 ---
 
@@ -174,7 +180,7 @@ These words appear in several categories. Resolve them with this table:
 - **No vague words.** `data`, `info`, `temp`, `flag`, `misc`, `stuff`, `thing` are forbidden everywhere.
 - **One name across surfaces.** The directory, the link segment, and the host label use the same tokens. `user-svc` next to `user-service` is invalid.
 - **No numbered identifiers.** `status2`, `error3` ❌ — name the actual concept.
-- **No standalone infra suffix.** `Manager` ❌ → `OrderManager` ✅
+- **No standalone infra suffix.** `Handler` ❌ → `OrderHandler` ✅
 - **SCREAMING_SNAKE_CASE** only for true immutable constants. Never on `var` / `let`.
 - **Units when ambiguous.** `duration` ❌ → `durationInSeconds` ✅ (the linter only
   enforces this on time units — `width`/`height`/`size` have a platform-implicit unit)
@@ -184,29 +190,16 @@ These words appear in several categories. Resolve them with this table:
 
 ## RENAMING AN EXISTING IDENTIFIER — use the codebase graph
 
-Grep misses re-exports, aliases, and cross-service callers. If
-`codebase-memory-mcp` is available:
+Grep misses re-exports, aliases and cross-service callers. With `codebase-memory-mcp`
+(a stale index gives false « zero hits »: `index_status`, re-index if needed):
+`search_graph(name_pattern=".*oldName.*")` for every occurrence, `trace_path(function_name="oldName", direction="both", depth=3)`
+for callers and callees, rename every site, then `search_graph` again — zero hits = clean.
+No MCP → Grep the repo and check re-export / barrel files by hand.
 
 MCP names are bare, not callable as written. Prefix `cbm_` under pi,
 `mcp__codebase-memory-mcp__` under Claude Code. Under pi, `trace_path`,
 `query_graph`, `detect_changes`, `get_architecture` and `get_graph_schema`
 need one `cbm_search_tools` call first.
-
-0. `index_status` (or `list_projects`) — confirm the repo is indexed. Not
-   indexed yet → run `index_repository` first; a stale index (files changed
-   since last index) gives wrong "zero remaining hits" results in step 3, so
-   re-index rather than trust it blindly.
-1. `search_graph(name_pattern=".*oldName.*")` — every declaration/occurrence
-   of the current name, repo-wide (not just the current file).
-2. `trace_path(function_name="oldName", direction="both", depth=3)` — every
-   caller and callee, including cross-service edges a text search won't see.
-3. Rename the declaration and every site the graph returned, then re-run
-   `search_graph` for the old name — zero remaining hits confirms a clean
-   rename.
-
-No MCP available, or indexing isn't worth it for a one-off rename → fall
-back to Grep across the repo, and check the language's re-export /
-barrel-file conventions by hand.
 
 ## EXTENDING THE VOCABULARY
 
